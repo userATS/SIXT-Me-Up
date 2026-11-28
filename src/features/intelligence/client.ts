@@ -19,6 +19,11 @@ import type {
   ConversationStateResult,
 } from "./conversation-state";
 
+export interface ConversationHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 async function requestOrchestration(
   input: OrchestrationInput
 ): Promise<OrchestrationResult> {
@@ -26,11 +31,9 @@ async function requestOrchestration(
     "/api/rental/orchestrate",
     {
       method: "POST",
-
       headers: {
         "Content-Type": "application/json",
       },
-
       body: JSON.stringify(input),
     }
   );
@@ -85,7 +88,9 @@ export function evaluateRental(
 export async function sendRentalMessage(
   message: string,
   context: RentalContext,
-  offers: OfferSnapshot | null = null
+  offers: OfferSnapshot | null = null,
+  history: ConversationHistoryMessage[] = [],
+  originalTrip: Trip | null = null
 ): Promise<ConversationStateResult> {
   const timeZone =
     Intl.DateTimeFormat()
@@ -106,6 +111,15 @@ export async function sendRentalMessage(
         context,
         offers,
         timeZone,
+
+        history: history
+          .slice(-20)
+          .map((item) => ({
+            role: item.role,
+            content: item.content.slice(0, 4000),
+          })),
+
+        originalTrip,
       }),
     }
   );

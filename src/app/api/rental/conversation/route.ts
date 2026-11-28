@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { RentalContextSchema } from "@/types/rental";
+import {
+  RentalContextSchema,
+} from "@/types/rental";
+
+import {
+  TripSchema,
+} from "@/types/trip";
 
 import {
   OfferSnapshotSchema,
@@ -19,8 +25,24 @@ import {
   applyConversationUpdates,
 } from "@/features/intelligence/conversation-state";
 
+const ConversationHistorySchema = z.array(
+  z.object({
+    role: z.enum([
+      "user",
+      "assistant",
+    ]),
+
+    content: z.string()
+      .min(1)
+      .max(4000),
+  })
+).max(20).default([]);
+
 const ConversationInputSchema = z.object({
-  message: z.string().trim().min(1).max(2000),
+  message: z.string()
+    .trim()
+    .min(1)
+    .max(2000),
 
   context: RentalContextSchema,
 
@@ -28,16 +50,29 @@ const ConversationInputSchema = z.object({
     .nullable()
     .optional(),
 
-  timeZone: z.string().min(1).max(100),
+  timeZone: z.string()
+    .min(1)
+    .max(100),
+
+  history: ConversationHistorySchema,
+
+  originalTrip: TripSchema
+    .nullable()
+    .optional(),
 });
 
-function getLocalDate(timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
+function getLocalDate(
+  timeZone: string
+): string {
+  const parts = new Intl.DateTimeFormat(
+    "en-CA",
+    {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }
+  ).formatToParts(new Date());
 
   const year = parts.find(
     (part) => part.type === "year"
@@ -54,7 +89,9 @@ function getLocalDate(timeZone: string): string {
   return `${year}-${month}-${day}`;
 }
 
-export async function POST(request: Request) {
+export async function POST(
+  request: Request
+) {
   let body: unknown;
 
   try {
@@ -88,6 +125,8 @@ export async function POST(request: Request) {
     context,
     offers,
     timeZone,
+    history,
+    originalTrip,
   } = input.data;
 
   let localDate: string;
@@ -105,10 +144,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const currentAction = determineRentalAction(
-      context,
-      offers ?? null
-    );
+    const currentAction =
+      determineRentalAction(
+        context,
+        offers ?? null
+      );
 
     const conversation =
       await understandConversation({
@@ -117,13 +157,16 @@ export async function POST(request: Request) {
         action: currentAction,
         localDate,
         timeZone,
+        history,
+        originalTrip: originalTrip ?? null,
       });
 
-    const result = applyConversationUpdates(
-      context,
-      conversation,
-      offers ?? null
-    );
+    const result =
+      applyConversationUpdates(
+        context,
+        conversation,
+        offers ?? null
+      );
 
     return NextResponse.json({
       success: true,
@@ -132,11 +175,17 @@ export async function POST(request: Request) {
       message: result.message,
       changed: result.changed,
     });
-  } catch {
+  } catch (error) {
+    console.error(
+      "Rental conversation failed:",
+      error
+    );
+
     return NextResponse.json(
       {
         success: false,
-        error: "Could not understand your request. Please try again.",
+        error:
+          "Could not understand your request. Please try again.",
       },
       { status: 502 }
     );

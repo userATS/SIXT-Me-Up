@@ -342,17 +342,18 @@ export default function LifeDropResult({
         />
       )}
 
-      <RentalConversation
+     <RentalConversation
         key={result.context.id}
         context={result.context}
         offers={offers}
+        originalTrip={trip}
         onUpdate={handleConversationUpdate}
         placeholder={
           needsInformation
             ? "Tell us here..."
             : "Anything you'd like to change?"
         }
-      />
+     />
     </div>
   );
 }

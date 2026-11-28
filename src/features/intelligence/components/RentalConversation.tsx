@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  useEffect,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -20,6 +22,10 @@ import type {
 } from "@/types/action";
 
 import type {
+  Trip,
+} from "@/types/trip";
+
+import type {
   ConversationStateResult,
 } from "../conversation-state";
 
@@ -29,7 +35,11 @@ import {
 
 interface RentalConversationProps {
   context: RentalContext;
+
   offers?: OfferSnapshot | null;
+
+  originalTrip?: Trip | null;
+
   placeholder?: string;
 
   onUpdate: (
@@ -45,21 +55,48 @@ interface ConversationMessage {
 
 export default function RentalConversation({
   context,
+
   offers = null,
-  placeholder = "Anything you'd like to change?",
+
+  originalTrip = null,
+
+  placeholder =
+    "Anything you'd like to change?",
+
   onUpdate,
 }: RentalConversationProps) {
-  const [message, setMessage] = useState("");
+  const [message, setMessage] =
+    useState("");
 
-  const [messages, setMessages] = useState<
-    ConversationMessage[]
-  >([]);
+  const [messages, setMessages] =
+    useState<ConversationMessage[]>([]);
 
   const [isSending, setIsSending] =
     useState(false);
 
   const [error, setError] =
     useState<string | null>(null);
+
+  const sendingRef =
+    useRef(false);
+
+  const messagesRef =
+    useRef<HTMLDivElement>(null);
+
+  const inputRef =
+    useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const container =
+      messagesRef.current;
+
+    if (!container) return;
+
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [messages, isSending]);
 
   async function handleSubmit(
     event: FormEvent<HTMLFormElement>
@@ -68,9 +105,22 @@ export default function RentalConversation({
 
     const content = message.trim();
 
-    if (!content || isSending) {
+    if (
+      !content ||
+      isSending ||
+      sendingRef.current
+    ) {
       return;
     }
+
+    sendingRef.current = true;
+
+    const history = messages
+      .slice(-20)
+      .map((item) => ({
+        role: item.role,
+        content: item.content,
+      }));
 
     setIsSending(true);
     setError(null);
@@ -88,11 +138,14 @@ export default function RentalConversation({
     ]);
 
     try {
-      const result = await sendRentalMessage(
-        content,
-        context,
-        offers
-      );
+      const result =
+        await sendRentalMessage(
+          content,
+          context,
+          offers,
+          history,
+          originalTrip
+        );
 
       onUpdate(result);
 
@@ -115,12 +168,15 @@ export default function RentalConversation({
 
       setMessages((previous) =>
         previous.filter(
-          (item) => item.id !== userMessage.id
+          (item) =>
+            item.id !== userMessage.id
         )
       );
 
       setMessage(content);
     } finally {
+      sendingRef.current = false;
+
       setIsSending(false);
     }
   }
@@ -130,6 +186,7 @@ export default function RentalConversation({
 
       {messages.length > 0 && (
         <div
+          ref={messagesRef}
           aria-live="polite"
           className="max-h-80 space-y-4 overflow-y-auto"
         >
@@ -191,6 +248,7 @@ export default function RentalConversation({
         className="flex items-center gap-3 rounded-2xl border border-[#333333] bg-[#1c1c1c] p-3 transition-colors focus-within:border-[#ff5000]"
       >
         <input
+          ref={inputRef}
           type="text"
           value={message}
           onChange={(event) =>
@@ -206,7 +264,8 @@ export default function RentalConversation({
         <button
           type="submit"
           disabled={
-            !message.trim() || isSending
+            !message.trim() ||
+            isSending
           }
           aria-label="Send message"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ff5000] text-white transition-colors hover:bg-[#e64800] disabled:cursor-not-allowed disabled:opacity-40"
