@@ -1,312 +1,358 @@
+"use client";
+
 import {
-  CalendarDays,
-  Car,
-  CheckCircle2,
-  Info,
-  MapPin,
-  Users,
-  Wallet,
-  type LucideIcon,
+  useEffect,
+  useState,
+} from "react";
+
+import {
+  LoaderCircle,
+  ScanLine,
 } from "lucide-react";
 
 import type { Trip } from "@/types/trip";
+import type { RentalContext } from "@/types/rental";
+
+import type {
+  RentalAction,
+  OfferSnapshot,
+} from "@/types/action";
+
+import type { SixtStation } from "@/types/sixt";
+
+import {
+  initializeRental,
+} from "@/features/intelligence/client";
+
+import {
+  determineRentalAction,
+} from "@/features/intelligence/actions";
+
+import {
+  updateRentalField,
+} from "@/features/intelligence/state";
+
+import AdaptiveRentalWorkspace
+  from "@/features/intelligence/components/AdaptiveRentalWorkspace";
+
+import RentalConversation
+  from "@/features/intelligence/components/RentalConversation";
+
+import PersonalizedRide
+  from "@/features/intelligence/components/PersonalizedRide";
+
+import {
+  RealityCheck,
+} from "@/features/reality-check/components/RealityCheck";
+
+import {
+  useRentalRecommendation,
+} from "@/hooks/useRentalRecommendation";
 
 interface LifeDropResultProps {
   trip: Trip;
 }
 
-interface RentalDetailProps {
-  icon: LucideIcon;
-  label: string;
-  value: string;
+interface RentalResult {
+  context: RentalContext;
+  action: RentalAction;
 }
 
-function RentalDetail({
-  icon: Icon,
-  label,
-  value,
-}: RentalDetailProps) {
-  return (
-    <div className="flex items-center gap-4 py-4">
-      <Icon
-        aria-hidden="true"
-        className="h-5 w-5 shrink-0 text-muted"
-      />
-
-      <div className="min-w-0 flex-1">
-        <p className="break-words text-sm font-medium sm:text-base">
-          {value}
-        </p>
-
-        <p className="mt-1 text-xs text-muted">
-          {label}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function formatDateRange(
-  start: string | null,
-  end: string | null
-): string | null {
-  const format = (value: string) => {
-    const date = new Date(`${value}T00:00:00Z`);
-
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-
-    return new Intl.DateTimeFormat("en-GB", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(date);
-  };
-
-  if (start && end) {
-    return `${format(start)} – ${format(end)}`;
-  }
-
-  if (start) return `From ${format(start)}`;
-  if (end) return `Until ${format(end)}`;
-
-  return null;
-}
-
-function formatBudget(
-  budget: number,
-  currency: string | null
-): string {
-  if (!currency) return budget.toString();
-
-  try {
-    return new Intl.NumberFormat("en-GB", {
-      style: "currency",
-      currency,
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    }).format(budget);
-  } catch {
-    return `${budget} ${currency}`;
-  }
-}
-
-function getSuggestedPickup(trip: Trip): string | null {
-  if (trip.pickupLocation) {
-    return trip.pickupLocation;
-  }
-
-  if (trip.sourceType === "flight") {
-    if (trip.destination === "MUC") {
-      return "Munich Airport";
-    }
-
-    return trip.destination;
-  }
-
-  return trip.origin;
+interface InitializationState {
+  key: string;
+  result: RentalResult | null;
+  error: string | null;
 }
 
 export default function LifeDropResult({
   trip,
 }: LifeDropResultProps) {
-  const pickup = getSuggestedPickup(trip);
+  const [state, setState] =
+    useState<InitializationState | null>(null);
 
-  const rentalStart =
-    trip.pickupDateTime?.slice(0, 10) ??
-    trip.tripStartDate ??
-    trip.arrivalDate;
+  const [attempt, setAttempt] = useState(0);
 
-  const rentalEnd =
-    trip.returnDateTime?.slice(0, 10) ??
-    trip.tripEndDate ??
-    trip.departureDate;
+  const initializationKey =
+    `${JSON.stringify(trip)}:${attempt}`;
 
-  const rentalPeriod = formatDateRange(
-    rentalStart,
-    rentalEnd
+  const current =
+    state?.key === initializationKey
+      ? state
+      : null;
+
+  const result = current?.result ?? null;
+  const error = current?.error ?? null;
+
+  const {
+    recommendation,
+    isLoading,
+    error: recommendationError,
+    retry,
+  } = useRentalRecommendation(
+    result?.context ?? null,
+    result?.action ?? null
   );
 
-  const capacity: string[] = [];
+  useEffect(() => {
+    if (trip.intent === "unclear") {
+      return;
+    }
 
-  if (trip.passengerCount !== null) {
-    capacity.push(
-      `${trip.passengerCount} ${
-        trip.passengerCount === 1
-          ? "passenger"
-          : "passengers"
-      }`
-    );
-  }
+    let active = true;
 
-  if (trip.luggageCount !== null) {
-    capacity.push(
-      `${trip.luggageCount} ${
-        trip.luggageCount === 1 ? "bag" : "bags"
-      }`
-    );
-  }
+    async function initialize() {
+      try {
+        const response =
+          await initializeRental(trip);
 
-  const details: RentalDetailProps[] = [];
+        if (active) {
+          setState({
+            key: initializationKey,
+            result: response,
+            error: null,
+          });
+        }
+      } catch (error) {
+        if (active) {
+          setState({
+            key: initializationKey,
+            result: null,
+            error:
+              error instanceof Error
+                ? error.message
+                : "Could not understand your plans.",
+          });
+        }
+      }
+    }
 
-  if (pickup) {
-    details.push({
-      icon: MapPin,
-      label: trip.pickupLocation
-        ? "Requested pickup"
-        : "Suggested pickup",
-      value: pickup,
+    void initialize();
+
+    return () => {
+      active = false;
+    };
+  }, [trip, initializationKey]);
+
+  function handleConversationUpdate(
+    update: RentalResult
+  ) {
+    setState((previous) => {
+      if (
+        !previous?.result ||
+        previous.key !== initializationKey
+      ) {
+        return previous;
+      }
+
+      if (
+        update.context.id !==
+          previous.result.context.id ||
+        update.context.revision <
+          previous.result.context.revision
+      ) {
+        return previous;
+      }
+
+      return {
+        ...previous,
+        result: {
+          context: update.context,
+          action: update.action,
+        },
+      };
     });
   }
 
-  if (trip.returnLocation) {
-    details.push({
-      icon: MapPin,
-      label: "Requested return",
-      value: trip.returnLocation,
-    });
-  }
+  function handleStationSelection(
+    field: "pickupLocation" | "returnLocation",
+    station: SixtStation
+  ) {
+    setState((previous) => {
+      if (
+        !previous?.result ||
+        previous.key !== initializationKey
+      ) {
+        return previous;
+      }
 
-  if (rentalPeriod) {
-    details.push({
-      icon: CalendarDays,
-      label:
-        trip.pickupDateTime && trip.returnDateTime
-          ? "Requested rental period"
-          : "Suggested rental period",
-      value: rentalPeriod,
-    });
-  }
+      const oldContext = previous.result.context;
 
-  if (capacity.length > 0) {
-    details.push({
-      icon: Users,
-      label: "Space for your journey",
-      value: capacity.join(" · "),
-    });
-  }
+      const previousPickup =
+        oldContext.pickupLocation.value;
 
-  if (trip.budget !== null) {
-    details.push({
-      icon: Wallet,
-      label: "Your budget",
-      value: formatBudget(
-        trip.budget,
-        trip.currency
-      ),
+      const previousReturn =
+        oldContext.returnLocation.value;
+
+      const location = {
+        name: station.name,
+        stationId: station.id,
+      };
+
+      let context = updateRentalField(
+        oldContext,
+        field,
+        location,
+        {
+          source: "sixt",
+          status: "confirmed",
+        }
+      );
+
+      if (
+        field === "pickupLocation" &&
+        oldContext.returnLocation.status === "suggested" &&
+        previousPickup?.name === previousReturn?.name
+      ) {
+        context = updateRentalField(
+          context,
+          "returnLocation",
+          location,
+          {
+            source: "system",
+            status: "suggested",
+          }
+        );
+      }
+
+      return {
+        ...previous,
+        result: {
+          context,
+          action: determineRentalAction(context),
+        },
+      };
     });
   }
 
   if (trip.intent === "unclear") {
     return (
-      <section className="mt-8 rounded-2xl border
-        border-border bg-surface p-6"
-      >
-        <Info className="h-6 w-6 text-sixt" />
+      <div className="rounded-2xl border border-[#333333] bg-[#1c1c1c] p-6">
+        <ScanLine
+          size={24}
+          className="mb-3 text-[#ff5000]"
+        />
 
-        <h2 className="mt-4 text-xl font-semibold">
-          Need a ride?
+        <h2 className="font-medium">
+          Tell us a little more.
         </h2>
 
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          Share your travel plans or tell us what
-          kind of car you need.
+        <p className="mt-2 text-sm text-[#a3a3a3]">
+          We couldn&apos;t identify enough rental-related
+          information in your plans.
         </p>
-      </section>
+      </div>
     );
   }
 
-  return (
-    <section
-      aria-label="Your rental plan"
-      className="mt-10 space-y-5"
-    >
-      <div className="flex items-center gap-2">
-        <CheckCircle2
-          className="h-5 w-5 text-sixt"
+  if (error) {
+    return (
+      <div className="rounded-2xl border border-[#333333] bg-[#1c1c1c] p-6">
+        <p>{error}</p>
+
+        <button
+          type="button"
+          onClick={() =>
+            setAttempt((previous) => previous + 1)
+          }
+          className="mt-4 rounded-lg bg-[#ff5000] px-4 py-2 text-sm font-medium text-[#101010]"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  if (!result) {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-[#333333] bg-[#1c1c1c] p-6">
+        <LoaderCircle
+          size={22}
+          className="animate-spin text-[#ff5000]"
         />
 
-        <span className="text-sm text-muted">
-          Plans understood
-        </span>
-      </div>
-
-      <div>
-        <h2 className="text-2xl font-semibold
-          tracking-tight sm:text-3xl"
-        >
-          Let&apos;s get you on the road.
-        </h2>
-
-        <p className="mt-2 text-sm text-muted">
-          A ride tailored to your plans.
+        <p className="text-sm">
+          Preparing your rental context...
         </p>
       </div>
+    );
+  }
 
-      <div className="rounded-2xl border
-        border-border bg-surface p-5 sm:p-6"
-      >
-        <div className="mb-2 flex items-center gap-2">
-          <Car className="h-5 w-5 text-sixt" />
+  let offers: OfferSnapshot | null = null;
 
-          <h3 className="text-xs font-medium
-            uppercase tracking-widest text-muted"
-          >
-            Your rental plan
-          </h3>
+  if (
+    recommendation?.status === "ready" ||
+    recommendation?.status === "no_match"
+  ) {
+    offers = {
+      contextId: recommendation.contextId,
+      revision: recommendation.revision,
+      count: recommendation.matching.eligibleCount,
+    };
+  }
+
+  const needsInformation =
+    result.action.type === "ask_question";
+
+  const recommendedOffer =
+    recommendation?.status === "ready" &&
+    recommendation.contextId === result.context.id &&
+    recommendation.revision === result.context.revision &&
+    recommendation.matching.recommended?.eligible
+      ? recommendation.matching.recommended.offer
+      : null;
+
+  const showRealityCheck =
+    !needsInformation &&
+    !isLoading &&
+    !recommendationError &&
+    recommendedOffer !== null;
+
+  return (
+    <div className="space-y-5">
+      {needsInformation ? (
+        <AdaptiveRentalWorkspace
+          context={result.context}
+          action={result.action}
+        />
+      ) : (
+        <div className="flex items-center gap-2 text-sm text-[#a3a3a3]">
+          <ScanLine
+            size={16}
+            className="text-[#ff5000]"
+          />
+
+          Plans understood
         </div>
+      )}
 
-        {details.length > 0 && (
-          <div className="divide-y divide-border">
-            {details.map((detail) => (
-              <RentalDetail
-                key={detail.label}
-                {...detail}
-              />
-            ))}
-          </div>
-        )}
+      {!needsInformation && (
+        <PersonalizedRide
+          recommendation={recommendation}
+          isLoading={isLoading}
+          error={recommendationError}
+          onRetry={retry}
+          onSelectStation={handleStationSelection}
+        />
+      )}
 
-        {trip.preferences.length > 0 && (
-          <div className={
-            details.length > 0
-              ? "border-t border-border pt-4"
-              : "pt-4"
-          }>
-            <p className="mb-3 text-xs text-muted">
-              Your preferences
-            </p>
+      {showRealityCheck && recommendedOffer && (
+        <RealityCheck
+          context={result.context}
+          offer={recommendedOffer}
+        />
+      )}
 
-            <div className="flex flex-wrap gap-2">
-              {trip.preferences.map((preference, index) => (
-                <span
-                  key={`${preference}-${index}`}
-                  className="rounded-full border
-                    border-border bg-background
-                    px-3 py-2 text-xs text-foreground"
-                >
-                  {preference}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {details.length === 0 &&
-          trip.preferences.length === 0 && (
-            <p className="py-4 text-sm text-muted">
-              Tell us a little more about the ride
-              you have in mind.
-            </p>
-          )}
-      </div>
-
-      <p className="text-center text-xs text-muted">
-        Your rental details and availability
-        are not yet confirmed.
-      </p>
-    </section>
+      <RentalConversation
+        key={result.context.id}
+        context={result.context}
+        offers={offers}
+        onUpdate={handleConversationUpdate}
+        placeholder={
+          needsInformation
+            ? "Tell us here..."
+            : "Anything you'd like to change?"
+        }
+      />
+    </div>
   );
 }
