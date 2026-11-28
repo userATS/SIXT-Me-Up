@@ -26,22 +26,38 @@ export async function POST(request: Request) {
         arguments: { booking_id: bookingId, currency: "EUR", language: "en" },
       });
 
-      const current = summary.structuredContent;
+      const checkedSummary = z.object({
+  booking_id: z.string(),
+  total_price: z.string(),
+  next_step: z.string(),
+  missing_driver_fields: z.array(z.string()),
+  terms: z.array(z.object({
+    consent_id: z.string(),
+    required: z.boolean(),
+    confirmation: z.string(),
+  })),
+}).safeParse(summary.structuredContent);
 
-      if (
-        summary.isError ||
-        current?.booking_id !== bookingId ||
-        current.total_price !== totalPrice ||
-        current.next_step !== "ConfirmBooking" ||
-        !Array.isArray(current.missing_driver_fields) ||
-        current.missing_driver_fields.length !== 0 ||
-        !Array.isArray(current.terms)
-      ) {
-        return Response.json(
-          { error: "The draft or price changed. Reload and review the summary." },
-          { status: 409 },
-        );
-      }
+if (!checkedSummary.success || summary.isError) {
+  return Response.json(
+    { error: "Could not verify the SIXT summary. Reload it and review again." },
+    { status: 502 }
+  );
+}
+
+const current = checkedSummary.data;
+
+if (
+  current.booking_id !== bookingId ||
+  current.total_price !== totalPrice ||
+  current.next_step !== "ConfirmBooking" ||
+  current.missing_driver_fields.length !== 0
+) {
+  return Response.json(
+    { error: "The draft or price changed. Reload and review the summary." },
+    { status: 409 }
+  );
+}
 
       const requiredIds = current.terms
         .filter((term) => term.required === true && term.confirmation !== "none")
@@ -69,15 +85,18 @@ export async function POST(request: Request) {
         },
       });
 
-      const reservationId = result.structuredContent?.reservation_id;
-      if (result.isError || typeof reservationId !== "string" || !reservationId) {
+      const reservation = z.object({
+  reservation_id: z.string().min(1),
+}).safeParse(result.structuredContent);
+
+if (result.isError || !reservation.success) {
         return Response.json(
           { error: "SIXT did not return a reservation ID. Check the booking status before retrying." },
           { status: 502 },
         );
       }
 
-      return Response.json({ reservationId });
+      return Response.json({ reservationId: reservation.data.reservation_id });
     } finally {
       await client.close();
     }

@@ -26,7 +26,13 @@ export async function GET(request: Request) {
         },
       });
 
-      const selectionId = selected.structuredContent?.location_selection_id;
+      const content = selected.structuredContent;
+const selectionId =
+  content !== null &&
+  typeof content === "object" &&
+  "location_selection_id" in content
+    ? content.location_selection_id
+    : undefined;
 
       if (selected.isError || typeof selectionId !== "string") {
         throw new Error("SIXT could not select the station.");

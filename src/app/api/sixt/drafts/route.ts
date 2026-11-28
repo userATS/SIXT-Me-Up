@@ -31,9 +31,11 @@ export async function POST(request: Request) {
         },
       });
 
-      const draft = result.structuredContent;
+      const draft = z.object({
+  booking_id: z.string().min(1),
+}).safeParse(result.structuredContent);
 
-      if (result.isError || typeof draft?.booking_id !== "string") {
+if (result.isError || !draft.success) {
         console.error("SIXT draft response:", result);
         return Response.json(
           { error: "SIXT did not return a draft ID. Check the Terminal." },
@@ -41,7 +43,7 @@ export async function POST(request: Request) {
         );
       }
 
-      return Response.json({ bookingId: draft.booking_id });
+      return Response.json({ bookingId: draft.data.booking_id });
     } finally {
       await client.close();
     }
