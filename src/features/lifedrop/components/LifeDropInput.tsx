@@ -1,0 +1,309 @@
+"use client";
+
+import { useRef, useState } from "react";
+import {
+  ArrowRight,
+  Paperclip,
+  X,
+  ImagePlus,
+  LoaderCircle,
+} from "lucide-react";
+import {
+  readImage,
+  type LifeDropImage,
+} from "@/features/lifedrop/image";
+import { analyzeTrip } from "@/features/lifedrop/client";
+import type { Trip } from "@/types/trip";
+import LifeDropLoading from "./LifeDropLoading";
+import LifeDropResult from "./LifeDropResult";
+
+const MAX_TEXT_LENGTH = 10000;
+
+export default function LifeDropInput() {
+  const [text, setText] = useState("");
+  const [image, setImage] = useState<LifeDropImage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isReading, setIsReading] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [trip, setTrip] = useState<Trip | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragCounter = useRef(0);
+
+  const canSubmit =
+    !isReading &&
+    !isAnalyzing &&
+    (text.trim().length > 0 || image !== null);
+
+  async function handleImage(file: File) {
+    setError(null);
+    setIsReading(true);
+
+    try {
+      const result = await readImage(file);
+      setImage(result);
+      setTrip(null);
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Could not read the image."
+      );
+    } finally {
+      setIsReading(false);
+    }
+  }
+
+  function removeImage() {
+    setImage(null);
+    setError(null);
+    setTrip(null);
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  async function handleSubmit() {
+  if (!canSubmit) return;
+
+  setError(null);
+  setTrip(null);
+  setIsAnalyzing(true);
+
+  try {
+    const result = await analyzeTrip({
+      text: text.trim() || undefined,
+      image: image?.dataUrl,
+    });
+
+    setTrip(result);
+  } catch (error) {
+    setError(
+      error instanceof Error
+        ? error.message
+        : "Something went wrong. Please try again."
+    );
+  } finally {
+    setIsAnalyzing(false);
+  }
+}
+
+  return (
+    <div className="w-full">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleSubmit();
+        }}
+        onDragEnter={(event) => {
+          event.preventDefault();
+
+          if (isReading || isAnalyzing || !event.dataTransfer.types.includes("Files")
+          ) {
+            return;
+          }
+
+          dragCounter.current += 1;
+          setIsDragging(true);
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
+        }}
+        onDragLeave={(event) => {
+          event.preventDefault();
+
+          dragCounter.current = Math.max(
+            0,
+            dragCounter.current - 1
+          );
+
+          if (dragCounter.current === 0) {
+            setIsDragging(false);
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+
+          dragCounter.current = 0;
+          setIsDragging(false);
+
+          const file = event.dataTransfer.files[0];
+
+          if (file && !isReading && !isAnalyzing) {
+            void handleImage(file);
+          }
+        }}
+        onPaste={(event) => {
+          const file = Array.from(event.clipboardData.files)
+            .find((file) => file.type.startsWith("image/"));
+
+          if (file) {
+            event.preventDefault();
+
+            if (!isReading && !isAnalyzing) {
+              void handleImage(file);
+            }
+          }
+        }}
+        className={`relative rounded-2xl border bg-surface
+          p-5 transition-colors ${
+            isDragging
+              ? "border-sixt"
+              : "border-border focus-within:border-muted/50"
+          }`}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="hidden"
+          disabled={isReading || isAnalyzing}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+
+            if (file && !isReading && !isAnalyzing) {
+              void handleImage(file);
+            }
+
+            event.target.value = "";
+          }}
+        />
+
+        <textarea
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            setTrip(null);
+          }}
+          maxLength={MAX_TEXT_LENGTH}
+          placeholder="Tell us what life has planned for you..."
+          aria-label="Describe your travel plans"
+          rows={5}
+          className="w-full resize-none bg-transparent
+            text-base leading-relaxed text-foreground
+            placeholder:text-muted focus:outline-none"
+          disabled={isAnalyzing}
+        />
+
+        {image && (
+          <div className="mt-4 flex items-center gap-4
+            rounded-xl border border-border bg-background p-3"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={image.dataUrl}
+              alt="Attached travel screenshot"
+              className="h-20 w-20 shrink-0 rounded-lg
+                border border-border object-contain"
+            />
+
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">
+                {image.name}
+              </p>
+
+              <p className="mt-1 text-xs text-muted">
+                {(image.size / 1024).toFixed(0)} KB
+                {" · "}
+                Screenshot attached
+              </p>
+
+              <p className="mt-1 text-xs text-muted">
+                Ready to analyze
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={removeImage}
+              disabled={isReading || isAnalyzing}
+              aria-label="Remove screenshot"
+              className="rounded-lg p-2 text-muted
+                transition-colors hover:bg-surface-hover
+                hover:text-foreground disabled:opacity-50"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <p
+            role="alert"
+            className="mt-3 text-sm text-sixt"
+          >
+            {error}
+          </p>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center
+          justify-between gap-4 border-t border-border pt-4"
+        >
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isReading || isAnalyzing}
+            className="flex items-center gap-2 text-sm
+              text-muted transition-colors hover:text-foreground
+              disabled:opacity-50"
+          >
+            <Paperclip className="h-5 w-5" />
+
+            <span>
+              {isReading
+                ? "Reading screenshot..."
+                : image
+                  ? "Replace screenshot"
+                  : "Attach a screenshot"}
+            </span>
+          </button>
+
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="flex w-full items-center justify-center gap-2
+              rounded-xl bg-sixt px-5 py-3 font-medium
+              text-background transition-colors
+              hover:bg-sixt-hover disabled:cursor-not-allowed
+              disabled:bg-border disabled:text-muted sm:w-auto"
+          >
+            {isAnalyzing ? "Analyzing your plans..." : "Find my ride"}
+            {isAnalyzing ? (
+              <LoaderCircle className="h-5 w-5 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <ArrowRight className="h-5 w-5" />
+            )}
+          </button>
+        </div>
+
+        {isDragging && (
+          <div className="pointer-events-none absolute inset-0
+            flex flex-col items-center justify-center gap-3
+            rounded-2xl border-2 border-dashed border-sixt
+            bg-background/95"
+          >
+            <ImagePlus className="h-10 w-10 text-sixt" />
+
+            <p className="font-medium text-foreground">
+              Drop your plans here
+            </p>
+
+            <p className="text-sm text-muted">
+              PNG, JPEG or WebP
+            </p>
+          </div>
+        )}
+      </form>
+
+      <p className="mt-4 text-center text-xs text-muted">
+        Drop, paste or attach your plans.
+      </p>
+
+      {isAnalyzing && <LifeDropLoading />}
+
+      {trip && <LifeDropResult trip={trip} />}
+    </div>
+  );
+}
