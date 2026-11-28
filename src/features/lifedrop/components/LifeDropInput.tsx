@@ -16,6 +16,7 @@ import { analyzeTrip } from "@/features/lifedrop/client";
 import type { Trip } from "@/types/trip";
 import LifeDropLoading from "./LifeDropLoading";
 import LifeDropResult from "./LifeDropResult";
+import RentalOffers from "./RentalOffers";
 
 const MAX_TEXT_LENGTH = 10000;
 
@@ -303,7 +304,20 @@ export default function LifeDropInput() {
 
       {isAnalyzing && <LifeDropLoading />}
 
-      {trip && <LifeDropResult trip={trip} />}
+      {trip && (
+       <>
+         <LifeDropResult trip={trip} />
+         <RentalOffers
+          key={JSON.stringify(trip)}
+          initialLocation={trip.pickupLocation || trip.origin || ""}
+         />
+         <p className="mt-6">
+  <a href="/replay/index.html" className="font-semibold text-sixt underline">
+    Open Route Replay
+  </a>
+</p>
+       </>
+      )}
     </div>
   );
 }
