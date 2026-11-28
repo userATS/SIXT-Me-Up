@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Paperclip,
@@ -20,6 +20,11 @@ import RentalOffers from "./RentalOffers";
 
 const MAX_TEXT_LENGTH = 10000;
 
+type CalendarFlight = {
+  title: string;
+  startsAt: string;
+  location: string | null;
+};
 export default function LifeDropInput() {
   const [text, setText] = useState("");
   const [image, setImage] = useState<LifeDropImage | null>(null);
@@ -28,6 +33,35 @@ export default function LifeDropInput() {
   const [isReading, setIsReading] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [trip, setTrip] = useState<Trip | null>(null);
+  const [calendarFlight, setCalendarFlight] = useState<CalendarFlight | null>(null);
+const [calendarError, setCalendarError] = useState("");
+
+useEffect(() => {
+  const controller = new AbortController();
+
+  async function loadCalendarFlight() {
+    try {
+      const response = await fetch("/api/lifedrop/calendar", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const data = await response.json();
+
+      if (!response.ok || !("flight" in data)) {
+        throw new Error("Calendar request failed.");
+      }
+
+      setCalendarFlight(data.flight);
+    } catch {
+      if (!controller.signal.aborted) {
+        setCalendarError("Could not load the demo calendar.");
+      }
+    }
+  }
+
+  void loadCalendarFlight();
+  return () => controller.abort();
+}, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragCounter = useRef(0);
@@ -66,33 +100,69 @@ export default function LifeDropInput() {
     }
   }
 
-  async function handleSubmit() {
-  if (!canSubmit) return;
+  async function handleSubmit(calendarText?: string) {
+    if (isReading || isAnalyzing || (!calendarText && !canSubmit)) return;
 
-  setError(null);
-  setTrip(null);
-  setIsAnalyzing(true);
+    setError(null);
+    setTrip(null);
+    setIsAnalyzing(true);
 
-  try {
-    const result = await analyzeTrip({
-      text: text.trim() || undefined,
-      image: image?.dataUrl,
-    });
+    try {
+      const result = await analyzeTrip(
+        calendarText
+          ? { text: calendarText }
+          : { text: text.trim() || undefined, image: image?.dataUrl }
+      );
 
-    setTrip(result);
-  } catch (error) {
-    setError(
-      error instanceof Error
-        ? error.message
-        : "Something went wrong. Please try again."
-    );
-  } finally {
-    setIsAnalyzing(false);
+      setTrip(result);
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong. Please try again."
+      );
+    } finally {
+      setIsAnalyzing(false);
+    }
   }
-}
 
   return (
     <div className="w-full">
+      {calendarError && <p className="mb-3 text-sm text-muted">{calendarError}</p>}
+
+{calendarFlight && (
+  <section className="mb-4 space-y-2 rounded-2xl border border-current/20 p-4">
+    <h2 className="font-semibold">Upcoming flight · Demo calendar</h2>
+    <p>{calendarFlight.title}</p>
+    <p className="text-sm text-muted">
+      {new Intl.DateTimeFormat("en-GB", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Europe/Berlin",
+      }).format(new Date(calendarFlight.startsAt))}
+      {" · Munich time"}
+      {calendarFlight.location ? ` · ${calendarFlight.location}` : ""}
+    </p>
+
+    <button
+      type="button"
+      disabled={isReading || isAnalyzing}
+      className="rounded-lg bg-sixt px-4 py-2 font-semibold text-black disabled:opacity-50"
+      onClick={() => {
+        const eventText = [
+          "Create a mobility plan based on this upcoming calendar flight.",
+          `Flight: ${calendarFlight.title}`,
+          `Start: ${calendarFlight.startsAt}`,
+          `Location: ${calendarFlight.location ?? "Not specified"}`,
+        ].join("\n");
+
+        void handleSubmit(eventText);
+      }}
+    >
+      Plan from this flight
+    </button>
+  </section>
+)}
       <form
         onSubmit={(event) => {
           event.preventDefault();
