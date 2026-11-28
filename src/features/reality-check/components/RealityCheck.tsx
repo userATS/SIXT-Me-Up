@@ -11,10 +11,11 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Wallet,
-  RefreshCw,
 } from "lucide-react";
 
-import type { RentalContext } from "@/types/rental";
+import type {
+  RentalContext,
+} from "@/types/rental";
 
 import type {
   RentalOffer,
@@ -30,7 +31,9 @@ type RealityCheckProps = {
   offer: RentalOffer;
 };
 
-function formatPrice(price: OfferPrice): string {
+function formatPrice(
+  price: OfferPrice
+): string {
   return new Intl.NumberFormat("en-IE", {
     style: "currency",
     currency: price.currency,
@@ -106,8 +109,10 @@ export function RealityCheck({
     summary,
     error,
     isConfiguring,
-    configure,
-  } = useRentalConfiguration(context, offer);
+  } = useRentalConfiguration(
+    context,
+    offer
+  );
 
   const mileage =
     configuration
@@ -164,18 +169,33 @@ export function RealityCheck({
       ? summary.pricing.budgetStatus
       : configuration?.budgetStatus;
 
+  const protectionWarnings =
+    configuration
+      ?.protection
+      ?.matching
+      ?.recommended
+      ?.reasons
+      .filter(
+        (reason) =>
+          reason.type === "warning"
+      )
+      .map(
+        (reason) => reason.message
+      ) ?? [];
+
   const warnings = [
     ...new Set([
       ...(configuration?.warnings ?? []),
+
       ...(summary?.warnings ?? []),
+
+      ...protectionWarnings,
     ]),
   ];
 
-  const canRetry =
-    !isConfiguring &&
-    !hasProviderError &&
-    !isVerified &&
-    Boolean(error || requiresReview);
+  const hasFullVehicleExposure =
+    protection?.deductible.type ===
+    "full_vehicle_value";
 
   return (
     <section
@@ -184,7 +204,7 @@ export function RealityCheck({
     >
       <div className="p-6 sm:p-8">
 
-        {/* Header */}
+        {/* HEADER */}
 
         <div className="flex items-center gap-2 text-[#ff5000]">
           <SlidersHorizontal size={17} />
@@ -203,7 +223,7 @@ export function RealityCheck({
           to your plans, without unnecessary upgrades.
         </p>
 
-        {/* Automatic configuration */}
+        {/* AUTOMATIC CONFIGURATION */}
 
         {isConfiguring && (
           <div
@@ -218,18 +238,20 @@ export function RealityCheck({
 
             <div>
               <p className="text-sm font-semibold text-white">
-                Personalizing your rental
+                {context.revision > 0
+                  ? "Updating your rental"
+                  : "Personalizing your rental"}
               </p>
 
               <p className="mt-1 text-xs leading-relaxed text-[#a3a3a3]">
-                Checking mileage, protection,
-                extras and live SIXT prices.
+                Applying your preferences and
+                checking live SIXT prices.
               </p>
             </div>
           </div>
         )}
 
-        {/* Verified selections */}
+        {/* VERIFIED SELECTIONS */}
 
         {!isConfiguring && configuration && (
           <div className="mt-6 divide-y divide-[#333333]">
@@ -269,12 +291,17 @@ export function RealityCheck({
                 value={
                   extras.length > 0
                     ? extras
-                        .map((addon) =>
-                          addon.selectedQuantity !== null &&
-                          addon.selectedQuantity > 1
+                        .map((addon) => {
+                          if (
+                            addon.selectedQuantity === null
+                          ) {
+                            return `${addon.name} (quantity unverified)`;
+                          }
+
+                          return addon.selectedQuantity > 1
                             ? `${addon.selectedQuantity} × ${addon.name}`
-                            : addon.name
-                        )
+                            : addon.name;
+                        })
                         .join(", ")
                     : "No additional extras"
                 }
@@ -285,69 +312,122 @@ export function RealityCheck({
                 }
               />
             )}
+
           </div>
         )}
 
-        {/* Configuration issues */}
+        {/* PROTECTION EXPOSURE */}
 
-        {!isConfiguring && requiresReview && (
-          <div className="mt-5">
+        {!isConfiguring &&
+          hasFullVehicleExposure && (
+            <div className="mt-4">
+              <Notice>
+                No extra protection is currently
+                selected. Your financial liability
+                may extend to the full vehicle value.
+                You can request additional protection
+                in the conversation below.
+              </Notice>
+            </div>
+          )}
+
+        {/* CONFIGURATION ISSUES */}
+
+        {!isConfiguring &&
+          requiresReview &&
+          configuration && (
+            <div
+              className="mt-5"
+              role="status"
+            >
+              <Notice>
+                {configuration.message}
+
+                {!hasProviderError && (
+                  <p className="mt-2">
+                    Tell us what you would like to
+                    change in the conversation below.
+                  </p>
+                )}
+              </Notice>
+            </div>
+          )}
+
+        {/* PROVIDER ERRORS */}
+
+        {!isConfiguring && error && (
+          <div
+            className="mt-5"
+            role="status"
+          >
             <Notice>
-              {configuration.message}
+              {error}
             </Notice>
           </div>
         )}
 
-        {!isConfiguring && error && (
-          <div className="mt-5">
-            <Notice>{error}</Notice>
-          </div>
-        )}
+        {/* PROVIDER WARNINGS */}
 
-        {/* Provider warnings */}
+        {!isConfiguring &&
+          warnings.length > 0 && (
+            <details className="mt-5 rounded-xl border border-[#333333] p-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm text-[#a3a3a3]">
+                Rental details to review
 
-        {!isConfiguring && warnings.length > 0 && (
-          <details className="mt-5 rounded-xl border border-[#333333] p-4">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm text-[#a3a3a3]">
-              Rental details to review
+                <ChevronDown size={16} />
+              </summary>
 
-              <ChevronDown size={16} />
-            </summary>
+              <div className="mt-3 space-y-3">
+                {warnings.map((warning) => (
+                  <p
+                    key={warning}
+                    className="text-xs leading-relaxed text-[#a3a3a3]"
+                  >
+                    {warning}
+                  </p>
+                ))}
+              </div>
+            </details>
+          )}
 
-            <div className="mt-3 space-y-3">
-              {warnings.map((warning) => (
-                <p
-                  key={warning}
-                  className="text-xs leading-relaxed text-[#a3a3a3]"
-                >
-                  {warning}
-                </p>
-              ))}
-            </div>
-          </details>
-        )}
+        {/* PRICE */}
 
-        {/* Price */}
-
-        <div className="mt-6 rounded-2xl border border-[#333333] bg-[#101010] p-5">
+        <div
+          aria-live="polite"
+          className="mt-6 rounded-2xl border border-[#333333] bg-[#101010] p-5"
+        >
 
           <div className="flex items-center gap-2 text-[#a3a3a3]">
             <Wallet size={16} />
 
             <span className="text-xs font-medium">
-              {priceLabel}
+              {isConfiguring
+                ? "Updating rental total"
+                : priceLabel}
             </span>
           </div>
 
           <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
+
             <div>
-              <p className="text-4xl font-bold tracking-tight text-white">
-                {formatPrice(total)}
-              </p>
+              {isConfiguring ? (
+                <div className="flex h-12 items-center gap-3">
+                  <LoaderCircle
+                    size={24}
+                    className="animate-spin text-[#ff5000]"
+                  />
+
+                  <div className="h-8 w-28 animate-pulse rounded-lg bg-[#262626]" />
+                </div>
+              ) : (
+                <p className="text-4xl font-bold tracking-tight text-white">
+                  {formatPrice(total)}
+                </p>
+              )}
 
               <p className="mt-1 text-xs text-[#a3a3a3]">
                 {isConfiguring
-                  ? "Final rental price is being calculated"
+                  ? "Calculating your updated rental price"
                   : isVerified
                     ? "Verified by SIXT booking summary"
                     : hasProviderError || error
@@ -368,18 +448,22 @@ export function RealityCheck({
               )}
 
             {!isConfiguring &&
+              !hasProviderError &&
+              !error &&
               budgetStatus === "over_budget" && (
                 <p className="text-xs text-[#ff5000]">
                   Above your budget
                 </p>
               )}
+
           </div>
 
-          {/* Price breakdown */}
+          {/* PRICE BREAKDOWN */}
 
           {!isConfiguring &&
             configuration?.actualTotal && (
               <details className="mt-5 border-t border-[#333333] pt-4">
+
                 <summary className="flex cursor-pointer list-none items-center justify-between text-xs text-[#a3a3a3]">
                   Price breakdown
 
@@ -402,7 +486,9 @@ export function RealityCheck({
 
                   <div className="flex justify-between gap-4">
                     <span className="text-[#a3a3a3]">
-                      Configured rental
+                      {hasProviderError || error
+                        ? "Last available rental total"
+                        : "Configured rental"}
                     </span>
 
                     <span className="text-white">
@@ -414,6 +500,7 @@ export function RealityCheck({
 
                   {isVerified && summary && (
                     <div className="flex justify-between gap-4 border-t border-[#333333] pt-3 font-semibold">
+
                       <span className="text-white">
                         Verified total
                       </span>
@@ -423,30 +510,18 @@ export function RealityCheck({
                           summary.pricing.finalTotal
                         )}
                       </span>
+
                     </div>
                   )}
+
                 </div>
+
               </details>
             )}
+
         </div>
 
-        {/* Recovery action */}
-
-        {canRetry && (
-          <button
-            type="button"
-            onClick={() => {
-              void configure();
-            }}
-            className="mt-5 flex w-full items-center justify-center gap-3 rounded-xl border border-[#333333] bg-[#262626] px-5 py-4 text-sm font-bold text-white transition-colors hover:border-[#ff5000]"
-          >
-            <RefreshCw size={17} />
-
-            Recheck my rental
-          </button>
-        )}
-
-        {/* Completed Reality Check */}
+        {/* COMPLETED REALITY CHECK */}
 
         {isVerified && summary && (
           <div className="mt-5 rounded-xl border border-[#333333] bg-[#262626] p-4">
@@ -468,8 +543,9 @@ export function RealityCheck({
             </p>
 
             <p className="mt-2 text-xs leading-relaxed text-[#a3a3a3]">
-              You can still change your preferences
-              using the conversation below.
+              Change anything in the conversation
+              below and your rental will update
+              automatically.
             </p>
 
             {summary.status !== "ready_for_review" && (
@@ -482,12 +558,14 @@ export function RealityCheck({
               This is a rental draft.
               No reservation has been confirmed.
             </p>
+
           </div>
         )}
 
         <p className="mt-4 text-center text-xs text-[#a3a3a3]">
           Personalized by SIXT ME UP · Powered by live SIXT data
         </p>
+
       </div>
     </section>
   );

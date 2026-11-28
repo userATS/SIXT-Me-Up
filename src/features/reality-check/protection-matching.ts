@@ -357,7 +357,8 @@ function evaluateProtection(
   // ========================================
 
   if (
-    context.riskTolerance.value === "low"
+    context.riskTolerance.value === "low" &&
+    context.riskTolerance.strength !== "flexible"
   ) {
     if (deductible.type === "none") {
       score += 15;
@@ -415,7 +416,10 @@ function evaluateProtection(
     ProtectionCandidate["budgetStatus"] =
       "not_specified";
 
-  if (budget.value !== null) {
+  if (
+    budget.value !== null &&
+    budget.strength !== "flexible"
+  ) {
     if (
       estimatedBookingTotal === null ||
       budget.value.currency === null ||
@@ -505,7 +509,10 @@ function hasProtectionIntent(
       context.protectionPreference.value !== "any" &&
       context.protectionPreference.strength !== "flexible"
     ) ||
-    context.riskTolerance.value === "low" ||
+    (
+      context.riskTolerance.value === "low" &&
+      context.riskTolerance.strength !== "flexible"
+    ) ||
     (
       context.maximumDeductible.value !== null &&
       context.maximumDeductible.strength !== "flexible"
@@ -544,6 +551,10 @@ export function matchProtectionOptions(
   const hasIntent =
     hasProtectionIntent(context);
 
+  const prioritizeCheapest =
+    context.pricePriority.value === "cheapest" &&
+    context.pricePriority.strength !== "flexible";
+
   eligible.sort((a, b) => {
     // Verified candidates take priority.
 
@@ -553,8 +564,8 @@ export function matchProtectionOptions(
       return a.requiresReview ? 1 : -1;
     }
 
-    // Without explicit protection intent,
-    // preserve the existing provider selection.
+    // Preserve an existing provider selection
+    // when there is no new protection intent.
 
     if (!hasIntent) {
       const aSelected =
@@ -579,11 +590,11 @@ export function matchProtectionOptions(
       bPrice !== null &&
       aPrice.currency === bPrice.currency;
 
-    // Cheapest preference does not override
-    // eligibility or verification requirements.
+    // Cheapest preference never overrides
+    // mandatory protection requirements.
 
     if (
-      context.pricePriority.value === "cheapest" &&
+      prioritizeCheapest &&
       comparablePrices &&
       aPrice.amount !== bPrice.amount
     ) {
@@ -593,8 +604,6 @@ export function matchProtectionOptions(
     if (a.score !== b.score) {
       return b.score - a.score;
     }
-
-    // Do not reward unnecessary additional coverage.
 
     if (
       comparablePrices &&
@@ -645,11 +654,25 @@ export function matchProtectionOptions(
     });
   }
 
+  // ========================================
+  // AUTOMATIC LOW-COST DRAFT CONFIGURATION
+  // ========================================
+
+  const canUseFreeProtection =
+    prioritizeCheapest &&
+    best.package.dailyPrice?.amount === 0 &&
+    best.package.dailyPrice.currency ===
+      options.currency &&
+    getProtectionLevel(best.package) === "none" &&
+    best.package.deductible.type !== "unknown" &&
+    !best.requiresReview;
+
   if (
     best.requiresReview ||
     (
       !hasIntent &&
-      options.selectedPackageId === null
+      options.selectedPackageId === null &&
+      !canUseFreeProtection
     )
   ) {
     return ProtectionMatchingResultSchema.parse({
