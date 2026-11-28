@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="SIXT ME UP example" xmlns="http://www.topografix.com/GPX/1/1">
+<trk><name>Munich to Walchensee illustrative track</name><trkseg>
+<trkpt lat="48.1374" lon="11.5755"><ele>520</ele></trkpt>
+<trkpt lat="48.1220" lon="11.5670"><ele>530</ele></trkpt>
+<trkpt lat="48.1000" lon="11.5290"><ele>554</ele></trkpt>
+<trkpt lat="48.0730" lon="11.4930"><ele>573</ele></trkpt>
+<trkpt lat="48.0470" lon="11.4380"><ele>604</ele></trkpt>
+<trkpt lat="48.0050" lon="11.4280"><ele>630</ele></trkpt>
+<trkpt lat="47.9620" lon="11.4140"><ele>630</ele></trkpt>
+<trkpt lat="47.9090" lon="11.4150"><ele>621</ele></trkpt>
+<trkpt lat="47.8540" lon="11.3650"><ele>610</ele></trkpt>
+<trkpt lat="47.8000" lon="11.3440"><ele>610</ele></trkpt>
+<trkpt lat="47.7540" lon="11.3510"><ele>623</ele></trkpt>
+<trkpt lat="47.6910" lon="11.3700"><ele>606</ele></trkpt>
+<trkpt lat="47.6550" lon="11.3590"><ele>608</ele></trkpt>
+<trkpt lat="47.6390" lon="11.3350"><ele>650</ele></trkpt>
+<trkpt lat="47.6250" lon="11.3370"><ele>830</ele></trkpt>
+<trkpt lat="47.6080" lon="11.3370"><ele>805</ele></trkpt>
+<trkpt lat="47.5950" lon="11.3250"><ele>804</ele></trkpt>
+</trkseg></trk>
+</gpx>
