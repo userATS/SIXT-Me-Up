@@ -1,5 +1,25 @@
 import { z } from "zod";
 
+import {
+  ConversationUpdatesSchema,
+  ConversationStrengthsSchema,
+} from "@/types/conversation";
+
+export const TripRentalPreferencesSchema = z.object({
+  updates: ConversationUpdatesSchema.omit({
+    pickupLocation: true,
+    returnLocation: true,
+    pickupDateTime: true,
+    returnDateTime: true,
+    passengerCount: true,
+    luggageCount: true,
+    budget: true,
+    destination: true,
+  }),
+
+  strengths: ConversationStrengthsSchema,
+});
+
 export const TripSchema = z.object({
   sourceType: z.enum([
     "flight",
@@ -10,14 +30,14 @@ export const TripSchema = z.object({
     "map",
     "text",
     "other",
-    "unknown"
+    "unknown",
   ]),
 
   intent: z.enum([
     "planned_trip",
     "trip_inspiration",
     "rental_request",
-    "unclear"
+    "unclear",
   ]),
 
   origin: z.string().nullable(),
@@ -44,7 +64,7 @@ export const TripSchema = z.object({
     "holiday",
     "family",
     "adventure",
-    "other"
+    "other",
   ]).nullable(),
 
   budget: z.number().positive().nullable(),
@@ -52,7 +72,10 @@ export const TripSchema = z.object({
 
   preferences: z.array(z.string()),
 
-  summary: z.string()
+  rentalPreferences:
+    TripRentalPreferencesSchema.optional(),
+
+  summary: z.string(),
 });
 
 export type Trip = z.infer<typeof TripSchema>;

@@ -1,19 +1,14 @@
-import { ScanLine } from "lucide-react";
+import SiteHeader from "@/app/components/SiteHeader";
 import LifeDropInput from "@/features/lifedrop/components/LifeDropInput";
 
 export default function LifeDropPage() {
   return (
     <main className="min-h-screen bg-background text-foreground">
+      <SiteHeader active="lifedrop" />
       <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-12">
-        <header className="flex items-center gap-3">
-          <ScanLine className="h-6 w-6 text-sixt sm:h-7 sm:w-7" />
+        
 
-          <span className="text-lg font-semibold tracking-tight sm:text-xl">
-            LifeDrop
-          </span>
-        </header>
-
-        <section className="mx-auto mt-14 max-w-2xl text-center sm:mt-24">
+        <section className="mx-auto mt-8 max-w-2xl text-center sm:mt-16">
           <p className="mb-4 text-xs font-medium uppercase
             tracking-[0.2em] text-muted"
           >

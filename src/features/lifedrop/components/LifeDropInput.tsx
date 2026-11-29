@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+
 import {
   ArrowRight,
   Paperclip,
@@ -8,63 +10,90 @@ import {
   ImagePlus,
   LoaderCircle,
 } from "lucide-react";
+
 import {
   readImage,
   type LifeDropImage,
 } from "@/features/lifedrop/image";
+
 import { analyzeTrip } from "@/features/lifedrop/client";
+
+import ProactiveSuggestions
+  from "@/features/proactive/components/ProactiveSuggestions";
+
+import type { ProactiveSuggestion } from "@/types/proactive";
 import type { Trip } from "@/types/trip";
+
+import CustomerMemoryControls
+  from "@/features/customer/components/CustomerMemoryControls";
+
 import LifeDropLoading from "./LifeDropLoading";
 import LifeDropResult from "./LifeDropResult";
-import RentalOffers from "./RentalOffers";
 
 const MAX_TEXT_LENGTH = 10000;
 
-type CalendarFlight = {
-  title: string;
-  startsAt: string;
-  location: string | null;
-};
-export default function LifeDropInput() {
-  const [text, setText] = useState("");
-  const [image, setImage] = useState<LifeDropImage | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export default function LifeDropInput({
+  initialText = "",
+}: {
+  initialText?: string;
+} = {}) {
+  const [text, setText] = useState(initialText);
+  const [image, setImage] =
+    useState<LifeDropImage | null>(null);
+
+  const [error, setError] =
+    useState<string | null>(null);
+
   const [isDragging, setIsDragging] = useState(false);
   const [isReading, setIsReading] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [trip, setTrip] = useState<Trip | null>(null);
-  const [calendarFlight, setCalendarFlight] = useState<CalendarFlight | null>(null);
-const [calendarError, setCalendarError] = useState("");
 
-useEffect(() => {
-  const controller = new AbortController();
+  const [trip, setTrip] =
+    useState<Trip | null>(null);
 
-  async function loadCalendarFlight() {
-    try {
-      const response = await fetch("/api/lifedrop/calendar", {
-        cache: "no-store",
-        signal: controller.signal,
-      });
-      const data = await response.json();
+  const [activeSuggestion, setActiveSuggestion] =
+    useState<ProactiveSuggestion | null>(null);
 
-      if (!response.ok || !("flight" in data)) {
-        throw new Error("Calendar request failed.");
-      }
+  const fileInputRef =
+    useRef<HTMLInputElement>(null);
 
-      setCalendarFlight(data.flight);
-    } catch {
-      if (!controller.signal.aborted) {
-        setCalendarError("Could not load the demo calendar.");
-      }
-    }
-  }
-
-  void loadCalendarFlight();
-  return () => controller.abort();
-}, []);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const dragCounter = useRef(0);
+
+  const analyzingRef = useRef(false);
+
+  const resultRef = useRef<HTMLDivElement>(null);
+
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    const target = error
+      ? errorRef.current
+      : isAnalyzing || trip
+        ? resultRef.current
+        : null;
+
+    if (!target) return;
+
+    let secondFrame = 0;
+
+    const frame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => {
+        const reducedMotion = window.matchMedia(
+          "(prefers-reduced-motion: reduce)"
+        ).matches;
+
+        target.scrollIntoView({
+          behavior: reducedMotion ? "auto" : "smooth",
+          block: "start",
+        });
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(secondFrame);
+    };
+  }, [isAnalyzing, trip, error]);
 
   const canSubmit =
     !isReading &&
@@ -72,13 +101,17 @@ useEffect(() => {
     (text.trim().length > 0 || image !== null);
 
   async function handleImage(file: File) {
+    if (analyzingRef.current) return;
+
     setError(null);
     setIsReading(true);
 
     try {
       const result = await readImage(file);
+
       setImage(result);
       setTrip(null);
+      setActiveSuggestion(null);
     } catch (error) {
       setError(
         error instanceof Error
@@ -94,25 +127,44 @@ useEffect(() => {
     setImage(null);
     setError(null);
     setTrip(null);
+    setActiveSuggestion(null);
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   }
 
-  async function handleSubmit(calendarText?: string) {
-    if (isReading || isAnalyzing || (!calendarText && !canSubmit)) return;
+  async function handleSubmit(
+    suggestion?: ProactiveSuggestion
+  ) {
+    if (
+      analyzingRef.current ||
+      isReading ||
+      (!suggestion && !canSubmit)
+    ) {
+      return;
+    }
+
+    analyzingRef.current = true;
 
     setError(null);
     setTrip(null);
     setIsAnalyzing(true);
 
+    setActiveSuggestion(
+      suggestion ?? null
+    );
+
     try {
-      const result = await analyzeTrip(
-        calendarText
-          ? { text: calendarText }
-          : { text: text.trim() || undefined, image: image?.dataUrl }
-      );
+      const result = await analyzeTrip({
+        text: suggestion
+          ? suggestion.rentalInput
+          : text.trim() || undefined,
+
+        image: suggestion
+          ? undefined
+          : image?.dataUrl,
+      });
 
       setTrip(result);
     } catch (error) {
@@ -122,56 +174,59 @@ useEffect(() => {
           : "Something went wrong. Please try again."
       );
     } finally {
+      analyzingRef.current = false;
       setIsAnalyzing(false);
     }
   }
 
   return (
     <div className="w-full">
-      {calendarError && <p className="mb-3 text-sm text-muted">{calendarError}</p>}
 
-{calendarFlight && (
-  <section className="mb-4 space-y-2 rounded-2xl border border-current/20 p-4">
-    <h2 className="font-semibold">Upcoming flight · Demo calendar</h2>
-    <p>{calendarFlight.title}</p>
-    <p className="text-sm text-muted">
-      {new Intl.DateTimeFormat("en-GB", {
-        dateStyle: "medium",
-        timeStyle: "short",
-        timeZone: "Europe/Berlin",
-      }).format(new Date(calendarFlight.startsAt))}
-      {" · Munich time"}
-      {calendarFlight.location ? ` · ${calendarFlight.location}` : ""}
-    </p>
+      {!initialText && (
+        <Link
+          href="/vibe"
+          className="mb-5 flex items-center justify-between gap-4 rounded-2xl border border-[#333333] bg-[#1c1c1c] p-4 transition-colors hover:border-[#ff5000]"
+        >
+          <div>
+            <p className="text-xs font-bold uppercase tracking-widest text-[#ff5000]">
+              NEW / SIXT VIBE
+            </p>
 
-    <button
-      type="button"
-      disabled={isReading || isAnalyzing}
-      className="rounded-lg bg-sixt px-4 py-2 font-semibold text-black disabled:opacity-50"
-      onClick={() => {
-        const eventText = [
-          "Create a mobility plan based on this upcoming calendar flight.",
-          `Flight: ${calendarFlight.title}`,
-          `Start: ${calendarFlight.startsAt}`,
-          `Location: ${calendarFlight.location ?? "Not specified"}`,
-        ].join("\n");
+            <p className="mt-2 text-sm font-semibold">
+              Your playlist. Your ride.
+            </p>
 
-        void handleSubmit(eventText);
-      }}
-    >
-      Plan from this flight
-    </button>
-  </section>
-)}
+            <p className="mt-1 text-xs text-[#a3a3a3]">
+              Find the car that matches your soundtrack.
+            </p>
+          </div>
+
+          <ArrowRight
+            size={20}
+            className="shrink-0 text-[#ff5000]"
+          />
+        </Link>
+      )}
+
+      <ProactiveSuggestions
+        disabled={isReading || isAnalyzing}
+        onSelect={(suggestion) => {
+          void handleSubmit(suggestion);
+        }}
+      />
+
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          handleSubmit();
+          void handleSubmit();
         }}
         onDragEnter={(event) => {
           event.preventDefault();
 
-          if (isReading || isAnalyzing || !event.dataTransfer.types.includes("Files")
+          if (
+            isReading ||
+            isAnalyzing ||
+            !event.dataTransfer.types.includes("Files")
           ) {
             return;
           }
@@ -200,15 +255,19 @@ useEffect(() => {
           dragCounter.current = 0;
           setIsDragging(false);
 
-          const file = event.dataTransfer.files[0];
+          const file =
+            event.dataTransfer.files[0];
 
           if (file && !isReading && !isAnalyzing) {
             void handleImage(file);
           }
         }}
         onPaste={(event) => {
-          const file = Array.from(event.clipboardData.files)
-            .find((file) => file.type.startsWith("image/"));
+          const file = Array.from(
+            event.clipboardData.files
+          ).find((file) =>
+            file.type.startsWith("image/")
+          );
 
           if (file) {
             event.preventDefault();
@@ -247,6 +306,7 @@ useEffect(() => {
           onChange={(event) => {
             setText(event.target.value);
             setTrip(null);
+            setActiveSuggestion(null);
           }}
           maxLength={MAX_TEXT_LENGTH}
           placeholder="Tell us what life has planned for you..."
@@ -259,15 +319,12 @@ useEffect(() => {
         />
 
         {image && (
-          <div className="mt-4 flex items-center gap-4
-            rounded-xl border border-border bg-background p-3"
-          >
+          <div className="mt-4 flex items-center gap-4 rounded-xl border border-border bg-background p-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={image.dataUrl}
               alt="Attached travel screenshot"
-              className="h-20 w-20 shrink-0 rounded-lg
-                border border-border object-contain"
+              className="h-20 w-20 shrink-0 rounded-lg border border-border object-contain"
             />
 
             <div className="min-w-0 flex-1">
@@ -291,9 +348,7 @@ useEffect(() => {
               onClick={removeImage}
               disabled={isReading || isAnalyzing}
               aria-label="Remove screenshot"
-              className="rounded-lg p-2 text-muted
-                transition-colors hover:bg-surface-hover
-                hover:text-foreground disabled:opacity-50"
+              className="rounded-lg p-2 text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
             >
               <X className="h-5 w-5" />
             </button>
@@ -302,23 +357,22 @@ useEffect(() => {
 
         {error && (
           <p
+            ref={errorRef}
             role="alert"
-            className="mt-3 text-sm text-sixt"
+            className="mt-3 scroll-mt-8 text-sm text-sixt"
           >
             {error}
           </p>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center
-          justify-between gap-4 border-t border-border pt-4"
-        >
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() =>
+              fileInputRef.current?.click()
+            }
             disabled={isReading || isAnalyzing}
-            className="flex items-center gap-2 text-sm
-              text-muted transition-colors hover:text-foreground
-              disabled:opacity-50"
+            className="flex items-center gap-2 text-sm text-muted transition-colors hover:text-foreground disabled:opacity-50"
           >
             <Paperclip className="h-5 w-5" />
 
@@ -334,13 +388,12 @@ useEffect(() => {
           <button
             type="submit"
             disabled={!canSubmit}
-            className="flex w-full items-center justify-center gap-2
-              rounded-xl bg-sixt px-5 py-3 font-medium
-              text-background transition-colors
-              hover:bg-sixt-hover disabled:cursor-not-allowed
-              disabled:bg-border disabled:text-muted sm:w-auto"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-sixt px-5 py-3 font-medium text-background transition-colors hover:bg-sixt-hover disabled:cursor-not-allowed disabled:bg-border disabled:text-muted sm:w-auto"
           >
-            {isAnalyzing ? "Analyzing your plans..." : "Find my ride"}
+            {isAnalyzing
+              ? "Analyzing your plans..."
+              : "Find my ride"}
+
             {isAnalyzing ? (
               <LoaderCircle className="h-5 w-5 animate-spin motion-reduce:animate-none" />
             ) : (
@@ -350,11 +403,7 @@ useEffect(() => {
         </div>
 
         {isDragging && (
-          <div className="pointer-events-none absolute inset-0
-            flex flex-col items-center justify-center gap-3
-            rounded-2xl border-2 border-dashed border-sixt
-            bg-background/95"
-          >
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-sixt bg-background/95">
             <ImagePlus className="h-10 w-10 text-sixt" />
 
             <p className="font-medium text-foreground">
@@ -372,22 +421,27 @@ useEffect(() => {
         Drop, paste or attach your plans.
       </p>
 
-      {isAnalyzing && <LifeDropLoading />}
+      <CustomerMemoryControls
+        disabled={isReading || isAnalyzing || trip !== null}
+      />
 
-      {trip && (
-       <>
-         <LifeDropResult trip={trip} />
-         <RentalOffers
-          key={JSON.stringify(trip)}
-          initialLocation={trip.pickupLocation || trip.origin || ""}
-         />
-         <p className="mt-6">
-  <a href="/replay/index.html" className="font-semibold text-sixt underline">
-    Open Route Replay
-  </a>
-</p>
-       </>
-      )}
+      <div
+        ref={resultRef}
+        className={`scroll-mt-8 ${
+          isAnalyzing || trip
+            ? "min-h-[calc(100svh-4rem)]"
+            : ""
+        }`}
+      >
+        {isAnalyzing && <LifeDropLoading />}
+
+        {trip && (
+          <LifeDropResult
+            trip={trip}
+            calendarSuggestion={activeSuggestion}
+          />
+        )}
+      </div>
     </div>
   );
 }

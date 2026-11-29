@@ -71,3 +71,27 @@ textarea {
     scroll-behavior: auto;
   }
 }
+
+/* The playlist container provides the focus indicator. */
+.vibe-playlist-input:focus,
+.vibe-playlist-input:focus-visible {
+  outline: none;
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+/* Clean text input focus */
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible {
+  outline: none;
+  outline-offset: 0;
+  box-shadow: none;
+  border-color: #555555;
+}
+
+/* Subtle playlist container focus */
+div:has(> .vibe-playlist-input):focus-within {
+  border-color: #555555;
+}

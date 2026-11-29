@@ -65,7 +65,12 @@ export async function POST(request: Request) {
       success: true,
       trip
     });
-  } catch {
+  } catch (error) {
+    console.error("[LifeDrop] Analysis failed:", {
+      name: error instanceof Error ? error.name : "UnknownError",
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
+
     return NextResponse.json(
       {
         success: false,
